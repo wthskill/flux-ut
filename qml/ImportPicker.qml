@@ -47,13 +47,15 @@ Rectangle {
         ignoreUnknownSignals: true
         function onStateChanged() {
             var transfer = picker.activeTransfer
+            if (!transfer)
+                return
             if (transfer.state === ContentTransfer.Charged) {
                 var urls = []
                 for (var i = 0; i < transfer.items.length; i++)
                     urls.push(transfer.items[i].url.toString())
+                picker.activeTransfer = null
                 Library.importFiles(urls)
                 transfer.finalize()
-                picker.activeTransfer = null
             } else if (transfer.state === ContentTransfer.Aborted) {
                 picker.activeTransfer = null
             }
