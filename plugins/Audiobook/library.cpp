@@ -42,7 +42,7 @@ const QStringList IMAGE_SUFFIXES = {
     QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"), QStringLiteral("webp"),
 };
 // Bump when the meaning of cached metadata changes, to force rediscovery.
-const int CACHE_VERSION = 2;
+const int CACHE_VERSION = 3;
 
 const QStringList PREFERRED_COVER_NAMES = {
     QStringLiteral("cover"), QStringLiteral("folder"), QStringLiteral("front"), QStringLiteral("album"),
@@ -117,6 +117,15 @@ QString prettyFileName(const QString &path)
     QString name = QFileInfo(path).completeBaseName();
     name.replace(QLatin1Char('_'), QLatin1Char(' '));
     return name.trimmed();
+}
+
+// Rejects metadata strings containing Unicode replacement characters (U+FFFD)
+// caused by mis-encoded ID3/MP4 tags so we can fall back cleanly.
+QString cleanTagText(const QString &value)
+{
+    if (value.isEmpty() || value.contains(QChar::ReplacementCharacter))
+        return QString();
+    return value.trimmed();
 }
 }
 
@@ -388,13 +397,16 @@ void Library::applyMetadata(Book &book) const
     }
 
     const QJsonObject first = metas.value(0);
-    const QString album = first.value(QStringLiteral("album")).toString();
-    const QString title = first.value(QStringLiteral("title")).toString();
+    const QString album = cleanTagText(first.value(QStringLiteral("album")).toString());
+    const QString title = cleanTagText(first.value(QStringLiteral("title")).toString());
+    const QString folderName = QFileInfo(book.folder).fileName();
     if (book.files.size() == 1)
-        book.title = !album.isEmpty() ? album : !title.isEmpty() ? title : prettyFileName(book.files.first());
+        book.title = !album.isEmpty() ? album : (!title.isEmpty() ? title : prettyFileName(book.files.first()));
     else
-        book.title = !album.isEmpty() ? album : QFileInfo(book.folder).fileName();
-    book.author = first.value(QStringLiteral("artist")).toString();
+        book.title = !album.isEmpty() ? album : (!folderName.isEmpty() ? folderName : title);
+
+    const QString artist = cleanTagText(first.value(QStringLiteral("artist")).toString());
+    book.author = !artist.isEmpty() ? artist : first.value(QStringLiteral("artist")).toString();
 
     book.coverPath = findFolderCover(book);
     if (book.coverPath.isEmpty()) {
@@ -411,7 +423,7 @@ void Library::applyMetadata(Book &book) const
         if (!toc.isEmpty()) {
             for (int c = 0; c < toc.size(); ++c) {
                 const QJsonObject ch = toc.at(c).toObject();
-                QString name = ch.value(QStringLiteral("title")).toString();
+                QString name = cleanTagText(ch.value(QStringLiteral("title")).toString());
                 if (name.isEmpty())
                     name = tr("Chapter %1").arg(chapters.size() + 1);
                 chapters.append(QVariantMap{
@@ -420,7 +432,7 @@ void Library::applyMetadata(Book &book) const
                 });
             }
         } else if (book.files.size() > 1) {
-            QString name = metas.at(i).value(QStringLiteral("title")).toString();
+            QString name = cleanTagText(metas.at(i).value(QStringLiteral("title")).toString());
             if (name.isEmpty())
                 name = prettyFileName(book.files.at(i));
             chapters.append(QVariantMap{
